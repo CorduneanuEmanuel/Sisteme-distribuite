@@ -5,9 +5,12 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"math"
 	"math/rand"
 	"os"
 	"strconv"
+	"sync"
+
 	// "time"
 
 	// "math/rand"
@@ -20,7 +23,8 @@ import (
 type Message struct{
 	Type string
 	From int
-	Value int
+	Value float64
+	Reply chan Message
 	// Reply int
 }
 
@@ -29,24 +33,38 @@ func alege_random(adiacenta []int) int{
 	return adiacenta[rand.Intn(len(adiacenta))]
 }
 
-func node(id int, val int, adiacenta []int, canale []chan Message){
-	x := val
-
+func node(id int, val []float64, infected []int, adiacenta []int, canale []chan Message, wg *sync.WaitGroup){
+	x := val[id]
+	
 	for{
-
-		<-runda_start
-		ok := 0
-		if len(adiacenta) > 0{
+		msg := <-canale[id]
+		switch msg.Type{
+		case "PUSH":
 			q := alege_random(adiacenta)
+			can := make(chan Message, 1	)
 			canale[q] <- Message{
-				Type: "INFECT",
+				Type: "PULL",
 				From: id,
+				Value: x,
+				Reply: can,
+
 			}
-			ok = 1
 
+			raspuns := <-can
+			x = (x + raspuns.Value) / 2
+
+		case "PULL":
+			
+			msg.Reply <- Message{
+				Type: "ACK",
+				From: id,
+				Value: x,
+
+			}
+			x = (x + msg.Value) / 2
 		}
-
-		runda_done <- ok
+		val[id] = x
+		wg.Done()
 	}
 
 }
@@ -54,7 +72,7 @@ func node(id int, val int, adiacenta []int, canale []chan Message){
 
 
 func main(){
-	file, err := os.Open("ex1.txt")
+	file, err := os.Open("ex2.txt")
 	
 	// var lista_adiacenta[][] int
 
@@ -75,11 +93,11 @@ func main(){
 		s, _ = strconv.Atoi(linie[2])
 	}
 
-	valoare_initiala := make([]int, n)
+	valoare_initiala := make([]float64, n)
 	if scanner.Scan(){
-		// linie := strings.Fields(scanner.Text())
+		linie := strings.Fields(scanner.Text())
 		for i := range n{
-			valoare_initiala[i] = i
+			valoare_initiala[i], _ = strconv.ParseFloat(linie[i], 64)
 		}
 	}
 
@@ -102,62 +120,55 @@ func main(){
 		
 	}
 	
-	infected := make([]bool, n)
-	infected[s] = true
+	// infected := make([]bool, n)
+	// infected[s] = true
 
-	start := make(chan int)
-	finish := make(chan int)
-
-	runde := 0
-	apeluri := 0
+	// start := make(chan int)
+	// finish := make(chan int)
+	var wg sync.WaitGroup
+	runde := s
+	// apeluri := 0
 	for i := range n{
-		go node(i, i, infected, lista_adiacenta[i], canale, start, finish)
-
+		go node(i, valoare_initiala, nil, lista_adiacenta[i], canale, &wg)
 	}
 
-	for{
-		runde++
-
-		for range n{
-			start <- 0
+	for range runde{
+		wg.Add(2)
+		q := rand.Intn(n)
+		canale[q] <- Message{
+			Type: "PUSH",
 		}
-		
-		for range n{
-			apeluri += <-finish
-		}
-		
-		for i := 0; i < n; i++ {
-			for {
-				select {
-				case msg := <-canale[i]:
-					if msg.Type == "INFECT" {
-						infected[i] = true
-					}
+		wg.Wait()
 
-				default:
-					goto urmatorul_nod
-				}
-			}
-
-		urmatorul_nod:
-		}
-
-		gata := true
-		for i := range n{
-			if !infected[i]{
-				gata = false
-				break
-			}
-			
-		}
-
-		if gata{
-			fmt.Println(runde)
-			fmt.Println(apeluri)
-			return
-		}
-
+		// for _, j := range valoare_initiala{
+		// 		fmt.Printf("%.4f ", j)
+		// 	}
+		// fmt.Println()
 	}
+
+	medie := .0
+	for _, i := range valoare_initiala{
+		medie += i 
+	}
+	medie /= float64(n)
+	
+	ok := true
+	for _, i := range valoare_initiala{
+		if math.Abs(i - medie) > .0001{
+			ok = false
+		}
+	}
+
+	if ok{
+		fmt.Printf("Consens: %.4f\n", valoare_initiala[0])
+
+	}else{
+		for _, i := range valoare_initiala{
+			fmt.Printf("%.4f ", i)
+		}
+		fmt.Println()
+	}
+	
 
 	// for i := range n{
 		
